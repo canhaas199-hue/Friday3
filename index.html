@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D KI-Avatar – IMG_0669</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: radial-gradient(circle at center, #071921 0%, #020508 75%, #000000 100%);
+      color: #e6fbff;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+
+    .ui-overlay {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      background: rgba(5, 16, 22, 0.72);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(0, 245, 255, 0.28);
+      padding: 10px 16px;
+      border-radius: 999px;
+      box-shadow: 0 0 25px rgba(0, 245, 255, 0.14);
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .ui-overlay label,
+    .ui-overlay button {
+      background: rgba(0, 245, 255, 0.12);
+      color: #8cf8ff;
+      border: 1px solid rgba(0, 245, 255, 0.4);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .ui-overlay label:hover,
+    .ui-overlay button:hover {
+      background: rgba(0, 245, 255, 0.25);
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(0, 245, 255, 0.35);
+    }
+
+    #file-input {
+      display: none;
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      font-size: 0.8rem;
+      color: rgba(175, 245, 255, 0.65);
+      letter-spacing: 0.4px;
+      text-align: center;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="ui-overlay">
+    <label for="file-input">Bild hochladen (Auto-3D)</label>
+    <input type="file" id="file-input" accept="image/*" />
+    <button id="talk-btn" type="button">Lippen-Test</button>
+    <button id="reset-btn" type="button">Ansicht reset</button>
+  </div>
+
+  <div class="hint">Bewege die Maus oder ziehe zum Drehen • Scrollen zum Zoomen</div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    const container = document.getElementById('canvas-container');
+    const fileInput = document.getElementById('file-input');
+    const talkBtn = document.getElementById('talk-btn');
+    const resetBtn = document.getElementById('reset-btn');
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x02060a, 0.045);
+
+    const camera = new THREE.PerspectiveCamera(
+      45,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      100
+    );
+    camera.position.set(0, 0, 5.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    // Lichter für plastischen 3D-Glanz
+    const ambientLight = new THREE.AmbientLight(0x66f7ff, 0.9);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.PointLight(0x00f5ff, 3.2, 18);
+    keyLight.position.set(2.5, 2.2, 4);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.PointLight(0x7beeff, 2.2, 18);
+    rimLight.position.set(-2.8, -1.8, 3);
+    scene.add(rimLight);
+
+    // Hauptgruppe für das 3D-Objekt
+    const avatarGroup = new THREE.Group();
+    scene.add(avatarGroup);
+
+    // Hohe Segmentzahl für weiche 3D-Verformung anhand der Helligkeit (Displacement)
+    const geometry = new THREE.PlaneGeometry(3.2, 3.2, 160, 160);
+    const basePositions = new Float32Array(geometry.attributes.position.array);
+
+    const material = new THREE.MeshStandardMaterial({
+      roughness: 0.28,
+      metalness: 0.35,
+      displacementScale: 0.42,
+      displacementBias: -0.08,
+      emissive: new THREE.Color(0x042833),
+      emissiveIntensity: 0.65,
+      side: THREE.DoubleSide
+    });
+
+    const mesh = new THREE.Mesh(geometry, material);
+    avatarGroup.add(mesh);
+
+    // Leuchtender Rahmen im Hintergrund für Tiefe
+    const frameGeo = new THREE.RingGeometry(2.05, 2.1, 64);
+    const frameMat = new THREE.MeshBasicMaterial({
+      color: 0x00f5ff,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide
+    });
+    const frameRing = new THREE.Mesh(frameGeo, frameMat);
+    frameRing.position.z = -0.35;
+    avatarGroup.add(frameRing);
+
+    // Schwebende Neon-Partikel rund um das Gesicht
+    const particleCount = 260;
+    const particlePositions = new Float32Array(particleCount * 3);
+    for (let i = 0; i < particleCount; i++) {
+      particlePositions[i * 3] = (Math.random() - 0.5) * 6.5;
+      particlePositions[i * 3 + 1] = (Math.random() - 0.5) * 6.5;
+      particlePositions[i * 3 + 2] = (Math.random() - 0.5) * 3.5;
+    }
+    const particleGeo = new THREE.BufferGeometry();
+    particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+    const particleMat = new THREE.PointsMaterial({
+      color: 0x6efaff,
+      size: 0.035,
+      transparent: true,
+      opacity: 0.75
+    });
+    const particles = new THREE.Points(particleGeo, particleMat);
+    scene.add(particles);
+
+    // Hilfsfunktion: Aus jedem Bild automatisch Farbe + Höhenkarte (Displacement) erzeugen
+    function applyImageAs3D(imageSrc) {
+      const loader = new THREE.TextureLoader();
+      loader.load(imageSrc, (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.needsUpdate = true;
+
+        material.map = texture;
+        material.displacementMap = texture;
+        material.emissiveMap = texture;
+        material.needsUpdate = true;
+      });
+    }
+
+    // Standard-Hologramm-Textur beim Start anzeigen (auch ohne externes Bild)
+    function createDefaultHoloTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, 512, 512);
+
+      ctx.shadowColor = '#00f0ff';
+      ctx.shadowBlur = 24;
+      ctx.strokeStyle = '#9ffcff';
+      ctx.lineWidth = 4;
+
+      // Wangen- und Kinnlinie
+      ctx.beginPath();
+      ctx.moveTo(115, 165);
+      ctx.bezierCurveTo(115, 290, 165, 390, 250, 428);
+      ctx.quadraticCurveTo(325, 442, 380, 365);
+      ctx.stroke();
+
+      // Augen
+      ctx.fillStyle = '#ffffff';
+      [-1, 1].forEach((dir) => {
+        const ex = 256 + dir * 72;
+        const ey = 185;
+        ctx.beginPath();
+        ctx.moveTo(ex - dir * 56, ey - 10);
+        ctx.quadraticCurveTo(ex, ey - 26, ex + dir * 56, ey + 8);
+        ctx.quadraticCurveTo(ex, ey + 6, ex - dir * 56, ey + 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(ex + dir * 8, ey + 15, 15, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(ex + dir * 8, ey + 15, 6, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Lippen
+      ctx.beginPath();
+      ctx.moveTo(205, 336);
+      ctx.quadraticCurveTo(234, 322, 256, 330);
+      ctx.quadraticCurveTo(278, 322, 307, 336);
+      ctx.quadraticCurveTo(256, 344, 205, 336);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(212, 342);
+      ctx.quadraticCurveTo(256, 346, 300, 342);
+      ctx.quadraticCurveTo(256, 368, 212, 342);
+      ctx.fill();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const defaultTex = createDefaultHoloTexture();
+    material.map = defaultTex;
+    material.displacementMap = defaultTex;
+    material.emissiveMap = defaultTex;
+
+    // Datei-Upload verarbeiten
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        if (typeof ev.target?.result === 'string') {
+          applyImageAs3D(ev.target.result);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // Lippenbewegung (0 = geschlossen, 1 = offen)
+    let mouthOpen = 0;
+    let isTestingMouth = false;
+    let mouthTimer = null;
+
+    talkBtn.addEventListener('click', () => {
+      isTestingMouth = !isTestingMouth;
+      clearInterval(mouthTimer);
+      if (isTestingMouth) {
+        talkBtn.textContent = 'Stopp';
+        mouthTimer = setInterval(() => {
+          mouthOpen = Math.random() > 0.2 ? 0.35 + Math.random() * 0.65 : 0.05;
+        }, 120);
+      } else {
+        talkBtn.textContent = 'Lippen-Test';
+        mouthOpen = 0;
+      }
+    });
+
+    // Maus- & Touch-Steuerung + Zoom
+    let isDragging = false;
+    let prevX = 0;
+    let prevY = 0;
+    let targetRotX = 0;
+    let targetRotY = 0;
+
+    container.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      prevX = e.clientX;
+      prevY = e.clientY;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (isDragging) {
+        const dx = e.clientX - prevX;
+        const dy = e.clientY - prevY;
+        targetRotY += dx * 0.008;
+        targetRotX += dy * 0.008;
+        prevX = e.clientX;
+        prevY = e.clientY;
+      } else {
+        const nx = (e.clientX / window.innerWidth) * 2 - 1;
+        const ny = (e.clientY / window.innerHeight) * 2 - 1;
+        targetRotY = nx * 0.25;
+        targetRotX = -ny * 0.18;
+      }
+    });
+
+    window.addEventListener('pointerup', () => {
+      isDragging = false;
+    });
+
+    window.addEventListener('wheel', (e) => {
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z + e.deltaY * 0.003, 2.5, 9);
+    }, { passive: true });
+
+    resetBtn.addEventListener('click', () => {
+      targetRotX = 0;
+      targetRotY = 0;
+      camera.position.set(0, 0, 5.2);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Animationsschleife inklusive Lippen-Verformung
+    const clock = new THREE.Clock();
+    const posAttr = geometry.attributes.position;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      avatarGroup.rotation.y += (targetRotY + Math.sin(t * 0.7) * 0.05 - avatarGroup.rotation.y) * 0.08;
+      avatarGroup.rotation.x += (targetRotX + Math.cos(t * 0.5) * 0.03 - avatarGroup.rotation.x) * 0.08;
+      avatarGroup.position.y = Math.sin(t * 1.4) * 0.05;
+
+      frameRing.rotation.z = t * 0.15;
+      particles.rotation.y = t * 0.04;
+
+      // Lippenbereich im unteren Gesichtsbereich sanft bewegen
+      for (let i = 0; i < posAttr.count; i++) {
+        const bx = basePositions[i * 3];
+        const by = basePositions[i * 3 + 1];
+        const bz = basePositions[i * 3 + 2];
+
+        const dx = bx / 0.45;
+        const dy = (by + 0.58) / 0.22;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq < 1.0 && mouthOpen > 0.01) {
+          const weight = 1.0 - distSq;
+          const dirY = by < -0.58 ? -1 : 0.35;
+          posAttr.array[i * 3 + 1] = by + dirY * mouthOpen * weight * 0.12;
+          posAttr.array[i * 3 + 2] = bz + mouthOpen * weight * 0.08;
+        } else {
+          posAttr.array[i * 3 + 1] = by;
+          posAttr.array[i * 3 + 2] = bz;
+        }
+      }
+      posAttr.needsUpdate = true;
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
